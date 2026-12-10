@@ -30,6 +30,7 @@ details summary{cursor:pointer;font-weight:700}.bank{width:100%;border-collapse:
 <header class="hero"><div><h1>Taxa Matching</h1><p class="sub">Match each taxonomic group with its defining characteristics. Select a group on the left, then its description on the right. Each pair can be matched only once per round.</p></div></header>
 <section class="panel">
 <div class="controls">
+<div class="field"><label for="category">TAXONOMIC GROUP</label><select id="category"><option value="all">All groups</option><option value="protists">Protists</option><option value="fungi">Fungi</option><option value="animals">Animals</option><option value="plants">Land plants</option><option value="other">Other (viruses, bacteria, archaea)</option></select></div>
 <div class="field"><label for="difficulty">ROUND SIZE</label><select id="difficulty"><option value="all">All pairs</option><option value="8">8 pairs</option><option value="12">12 pairs</option><option value="16">16 pairs</option></select></div>
 <div class="field"><label for="mode">ORDER</label><select id="mode"><option value="random">Randomized</option><option value="original">CSV order</option></select></div>
 <button class="primary" id="start">New round</button><button id="reset">Reset round</button>
@@ -55,7 +56,30 @@ const $=id=>document.getElementById(id);
 function shuffle(a){let b=[...a];for(let i=b.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]]}return b}
 function elapsed(){if(!started)return 0;return Math.floor((Date.now()-started)/1000)}
 function clock(){let n=elapsed();$('timer').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
-function begin(){clearInterval(tick);let n=$('difficulty').value;let base=$('mode').value==='random'?shuffle(bank):[...bank];round=base.slice(0,n==='all'?base.length:Math.min(+n,base.length));if($('mode').value==='random')round=shuffle(round);rightOrder=shuffle(round.map((x,i)=>({text:x.right,index:i})));matched=0;attempts=0;selected=null;started=Date.now();tick=setInterval(clock,500);clock();render()}
+function categoryFor(name){
+ const key=String(name).trim().toLowerCase();
+ const plants=new Set(['hepatophyta','bryophyta','anthocerotophyta','lycopodiophyta','pteridophyta','cycadophyta','ginkgophyta','coniferophyta','gnetophyta','anthophyta']);
+ const fungi=new Set(['chytridiomycota','mucoromycota','glomeromycota','ascomycota','basidiomycota']);
+ const animals=new Set(['porifera','cnidaria','ctenophora','platyhelminthes','annelida','mollusca','nematoda','arthropoda','echinodermata','chordata','cephalochordata','urochordata','vertebrata']);
+ if(key==='protists') return 'protists';
+ if(plants.has(key)) return 'plants';
+ if(fungi.has(key)) return 'fungi';
+ if(animals.has(key)) return 'animals';
+ return 'other';
+}
+function begin(){
+ clearInterval(tick);
+ let category=$('category').value;
+ let available=category==='all'?[...bank]:bank.filter(x=>categoryFor(x.left)===category);
+ let n=$('difficulty').value;
+ let base=$('mode').value==='random'?shuffle(available):[...available];
+ round=base.slice(0,n==='all'?base.length:Math.min(+n,base.length));
+ if($('mode').value==='random')round=shuffle(round);
+ rightOrder=shuffle(round.map((x,i)=>({text:x.right,index:i})));
+ matched=0;attempts=0;selected=null;started=Date.now();
+ if(!round.length){$('score').textContent='0 / 0';$('accuracy').textContent='—';$('bar').style.width='0';$('left').innerHTML='';$('right').innerHTML='';$('timer').textContent='00:00';$('message').textContent='There are no entries in this category yet.';return}
+ tick=setInterval(clock,500);clock();render();
+}
 function render(){
  $('score').textContent=matched+' / '+round.length;$('accuracy').textContent=attempts?Math.round(matched/attempts*100)+'%':'—';$('bar').style.width=(round.length?matched/round.length*100:0)+'%';
  $('left').innerHTML='';$('right').innerHTML='';
@@ -71,7 +95,7 @@ function reset(){round.forEach(x=>x.done=false);matched=0;attempts=0;selected=nu
 function drawBank(){let body=$('bankBody');body.innerHTML='';bank.forEach((x,i)=>{let tr=document.createElement('tr');tr.innerHTML='<td><input aria-label="Taxon" value="'+esc(x.left)+'"></td><td><input aria-label="Characteristics" value="'+esc(x.right)+'"></td><td><button class="remove">Remove</button></td>';tr.querySelectorAll('input')[0].onchange=e=>bank[i].left=e.target.value;tr.querySelectorAll('input')[1].onchange=e=>bank[i].right=e.target.value;tr.querySelector('button').onclick=()=>{bank.splice(i,1);drawBank()};body.append(tr)})}
 function csvEscape(v){v=String(v??'');return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
 function parseCSV(text){let rows=[],row=[],v='',q=false;for(let i=0;i<text.length;i++){let c=text[i];if(q){if(c==='"'&&text[i+1]==='"'){v+='"';i++}else if(c==='"')q=false;else v+=c}else if(c==='"')q=true;else if(c===','){row.push(v);v=''}else if(c==='\n'){row.push(v);rows.push(row);row=[];v=''}else if(c!=='\r')v+=c}if(v.length||row.length){row.push(v);rows.push(row)}let h=rows.shift()?.map(s=>s.trim().replace(/^\uFEFF/,''))||[];let li=h.indexOf('left'),ri=h.indexOf('right');if(li<0||ri<0)throw Error('CSV needs left and right column headers.');return rows.map(r=>({left:(r[li]||'').trim(),right:(r[ri]||'').trim()})).filter(x=>x.left&&x.right)}
-$('start').onclick=begin;$('reset').onclick=reset;$('addRow').onclick=()=>{bank.push({left:'New taxon',right:'Description'});drawBank()};
+$('start').onclick=begin;$('reset').onclick=reset;$('category').onchange=begin;$('addRow').onclick=()=>{bank.push({left:'New taxon',right:'Description'});drawBank()};
 $('applyBank').onclick=()=>{bank=bank.filter(x=>x.left.trim()&&x.right.trim());begin();drawBank();$('message').textContent='Question bank applied.'};
 $('revert').onclick=()=>{bank=embedded.map(x=>({...x}));drawBank();begin()};
 $('csvFile').onchange=async e=>{let file=e.target.files[0];if(!file)return;try{bank=parseCSV(await file.text());drawBank();$('message').textContent='Imported '+bank.length+' pairs. Select Apply question bank to use them.'}catch(err){alert(err.message)}e.target.value=''};
